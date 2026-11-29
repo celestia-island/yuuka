@@ -11,7 +11,7 @@ jobs:
   # Cargo.toml (the reusable gate scans root-level crates too).
   semver-checks:
     name: Semver API diff (published crates)
-    uses: celestia-island/celestia-devtools/.github/workflows/semver-checks.yml@f39afe4c782e4bcf66d2aca291274624afa615dd
+    uses: celestia-island/celestia-devtools/.github/workflows/semver-checks.yml@0928033c24627c5f75b8fdb18e6657e681637046
     with:
       runs-on-json: '["ubuntu-latest"]'
 
