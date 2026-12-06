@@ -1,5 +1,6 @@
 [site]
 title = "Yuuka"
+logo = "https://celestia.world/logos/yuuka.webp"
 description = "A helper library to generate complex and nested structures by a simple macro"
 
 cname = "yuuka.docs.celestia.world"
