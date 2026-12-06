@@ -19,24 +19,44 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64, local]
+    timeout-minutes: 300
     steps:
       - uses: actions/checkout@v7
 
-      - uses: dtolnay/rust-toolchain@stable
-      # lagrange's dev branch is gone (dev branches were retired workspace-wide),
-      # which broke every `--branch dev` install. crates.io first (published
-      # 0.2.9 == git master), with a git-master fallback pinned to the live branch.
-      - run: cargo install lagrange-library --locked --version '^0.3'
-      - run: lagrange build --src docs --out _site
+      # The hikari webui lane needs lagrange's SOURCES beside this repo: the
+      # SSR renderer draws every page through the family component tree, so a
+      # `cargo install` binary cannot serve them (the retired crates.io recipe
+      # failed the build outright once the lane became a mandatory input).
+      - uses: actions/checkout@v7
+        with:
+          repository: celestia-island/lagrange
+          ref: v0.3.46
+          path: lagrange
 
-      - uses: actions/upload-pages-artifact@v3
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - run: pnpm --dir lagrange/packages/webui install --no-frozen-lockfile
+      - run: pnpm --dir lagrange/packages/webui build:docs:all
+      - name: Build docs through the hikari webui lane
+        run: >
+          cd lagrange
+          && LAGRANGE_SKIP_LIVE=1 cargo run --release -- build
+          --src "$GITHUB_WORKSPACE/docs" --out "$GITHUB_WORKSPACE/_site"
+
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
 
   deploy:
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64, local]
+    timeout-minutes: 120
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
