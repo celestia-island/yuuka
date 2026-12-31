@@ -1,7 +1,11 @@
 [workspace]
 resolver = "2"
 members = ["macros"]
-exclude = ["tests/across_crate_entry", "tests/across_crate_lib"]
+exclude = [
+    "tests/across_crate_entry",
+    "tests/across_crate_entry_named",
+    "tests/across_crate_lib",
+]
 
 [workspace.package]
 version = "0.12.0"

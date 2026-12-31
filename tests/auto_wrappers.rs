@@ -182,3 +182,55 @@ fn expression_values_still_pass_through() {
         }]
     );
 }
+
+#[test]
+fn enum_variant_option_vec_and_turbofish_elements() {
+    derive_enum!(
+        #[derive(PartialEq)]
+        enum Root {
+            A {
+                items?: [Item { n: i32 }],
+            },
+        }
+    );
+
+    let full = auto!(Root::A {
+        items: [{ n: 1 }, { n: 2 }],
+    });
+    assert_eq!(
+        full,
+        Root::A {
+            items: Some(vec![Item { n: 1 }, Item { n: 2 }]),
+        }
+    );
+
+    let none = auto!(Root::A { items: [] });
+    assert_eq!(
+        none,
+        Root::A {
+            items: Some(vec![])
+        }
+    );
+}
+
+#[test]
+fn bracket_elements_with_multi_token_expressions_pass_through() {
+    derive_struct!(
+        #[derive(PartialEq)]
+        Root {
+            items: [Item { n: i32 }],
+        }
+    );
+
+    fn pick<T>(_t: T) -> i32 {
+        7
+    }
+
+    let value = auto!(Root {
+        items: [Item { n: pick::<i32>(1) }, { n: 2 }, Item { n: 3 },],
+    });
+    assert_eq!(
+        value.items,
+        vec![Item { n: 7 }, Item { n: 2 }, Item { n: 3 }]
+    );
+}

@@ -29,7 +29,7 @@ fmt-check:
     cargo +nightly fmt --all -- --check --unstable-features
 
 check:
-    cargo check
+    cargo check --workspace
 
 test:
     cargo test --workspace

@@ -50,3 +50,11 @@ derive_struct!(
         list: Vec<across_crate_lib::Inner>,
     }
 );
+
+derive_enum!(
+    #[macro_export]
+    #[derive(PartialEq)]
+    pub enum Action {
+        Emit { items: Vec<across_crate_lib::Inner>, tag?: String },
+    }
+);

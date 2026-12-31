@@ -48,3 +48,9 @@ jobs:
           cargo run \
           --manifest-path \
           ./tests/across_crate_entry/Cargo.toml
+
+      - name: Run the by-name across crate example test
+        run: |
+          cargo run \
+          --manifest-path \
+          ./tests/across_crate_entry_named/Cargo.toml
