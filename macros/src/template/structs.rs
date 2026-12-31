@@ -52,7 +52,25 @@ pub(crate) fn generate_structs_quote(structs: StructsFlatten) -> Vec<TokenStream
                 }
             };
 
-            if v.iter()
+            if extra_macros.no_default {
+                if v
+                    .iter()
+                    .any(|(_, _, default_value, _)| default_value != &DefaultValue::None)
+                {
+                    return quote! {
+                        compile_error!("#[no_default] cannot be combined with `= value` field defaults: those only feed a Default impl");
+                    };
+                }
+
+                quote! {
+                    #[derive(Debug, Clone)]
+                    #derive_macros
+                    #attr_macros
+                    pub struct #ident {
+                        #( #keys )*
+                    }
+                }
+            } else if v.iter()
                 .all(|(_, _, default_value, _)| default_value == &DefaultValue::None)
             {
                 quote! {

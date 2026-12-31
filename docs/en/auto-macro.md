@@ -93,6 +93,71 @@ let obj = auto!(Root {
 
 ---
 
+## Wrapped Fields
+
+When a field type is wrapped in `Option` or `Vec`, the shorthand follows the wrapper:
+
+```rust
+derive_struct!(Root {
+    maybe?: Inner { n: i32 },
+    items: [Inner { n: i32 }],
+});
+
+auto!(Root {
+    maybe: { n: 1 },                 // Some(Inner { n: 1 })
+    items: [{ n: 2 }, { n: 3 }],     // vec![Inner { n: 2 }, Inner { n: 3 }]
+});
+```
+
+- `Option<T>`: `{ .. }` builds the inner value and wraps it in `Some(..)`.
+- `Vec<T>`: `[ .. ]` builds each `{ .. }` element as `T`; other elements are ordinary expressions, and `[]` is an empty vector.
+- `Option<Vec<T>>`: `[ .. ]` produces `Some(vec![ .. ])`.
+- Ordinary expressions (`Some(..)`, `vec![..]`) still pass through unchanged.
+- The wrapper must be spelled `Option<T>` / `Vec<T>` with one type argument, as the
+  DSL itself writes them; `std::option::Option<T>`, `Option<Box<T>>`, `Vec<Vec<T>>`
+  and `Option<Option<T>>` are not recognised and keep their ordinary meaning.
+
+## Qualified Type Paths
+
+A type can be named by path inside `auto!` with the angle form. It exists for the
+cross-crate case: a consumer that sees a type as `my_crate::model::Order` names it
+that way, and the helper is looked up at **the crate root of the first path
+segment** (`my_crate::__auto_Order`), which is where `#[macro_export]` puts it:
+
+```rust
+auto!(<my_crate::model::Order> { id: 1 });
+auto!(<my_crate::model::Order> [ .. ]);   // the path names the ELEMENT type
+```
+
+- The first segment must be an **external crate name**. `crate::`, `self::`,
+  `super::` and `Self::` are refused with a compile error: an exported
+  `macro_rules!` helper cannot be addressed by an in-crate path.
+- Inside the defining crate, use the bare form (`auto!(Order { .. })`) with the
+  helper in scope. A `macro_rules!` helper is in textual scope from its
+  definition to the end of the enclosing module, so the module that holds the
+  `derive_struct!` call sees every helper it generated; a sibling module has to
+  put the definitions in a `#[macro_use] mod` (a plain `use super::defs::*`
+  does not bring the helpers over).
+- For `[ .. ]` the angle path names the **element** type, not `Vec<T>`.
+
+Bare names keep working everywhere as before (`auto!(Order { .. })` with
+`__auto_Order` in scope).
+
+### Consuming another crate
+
+Two forms work from another crate:
+
+- **Qualified roots** (`auto!(<my_lib::Outer> { .. })`) import the types only.
+  The library writes its field types as crate-qualified paths (`my_lib::Inner`),
+  so every nested helper is reached at `my_lib`'s crate root and the consumer
+  imports no `__auto_*` at all (`tests/across_crate_entry_named`).
+- **Bare names** (`auto!(Outer { .. })`) need the helpers in scope: a glob
+  (`use my_lib::*;`) brings the `#[macro_export]` helpers as well as the types
+  (`tests/across_crate_entry`).
+
+The helper macros are `#[doc(hidden)]` and only meant to be reached through
+`auto!`.
+
 ## Enum Construction
 
 ### Unit Variant

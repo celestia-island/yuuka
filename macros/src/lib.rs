@@ -181,13 +181,68 @@ pub fn derive_enum(input: TokenStream) -> TokenStream {
 /// Each field value is automatically routed to the correct generated
 /// `__auto_*` helper macro so that nested inline types are constructed
 /// transparently.
+///
+/// A qualified root (`<crate::a::T>`, `<other_crate::T>`) addresses the
+/// helper at the crate root of its first segment, which is where
+/// `#[macro_export]` puts it. Only an external crate name can be that first
+/// segment: `crate`, `self`, `super` and `Self` cannot address an exported
+/// helper (a `macro_export` macro cannot be referred to by an in-crate
+/// absolute path), so they are refused with a message naming the bare form
+/// instead of silently falling back to a bare helper name.
+fn auto_helper_macro_path(ty: &syn::TypePath) -> syn::Result<proc_macro2::TokenStream> {
+    let last = ty
+        .path
+        .segments
+        .last()
+        .expect("a type path has at least one segment");
+    let helper = Ident::new(&format!("__auto_{}", last.ident), last.ident.span());
+
+    if ty.path.segments.len() == 1 {
+        return Ok(quote!(#helper));
+    }
+
+    let first = ty.path.segments[0].ident.clone();
+    if matches!(
+        first.to_string().as_str(),
+        "crate" | "self" | "super" | "Self"
+    ) {
+        return Err(syn::Error::new(
+            first.span(),
+            format!(
+                "`{first}::` cannot address an exported `__auto_*` helper; use the bare \
+                 type name (`auto!({} {{ .. }})` with the helper in scope) or an \
+                 external crate name as the first segment",
+                last.ident
+            ),
+        ));
+    }
+
+    if ty.path.leading_colon.is_some() {
+        Ok(quote!(::#first::#helper))
+    } else {
+        Ok(quote!(#first::#helper))
+    }
+}
+
+fn is_brace_literal(tokens: &proc_macro2::TokenStream) -> bool {
+    let mut iter = tokens.clone().into_iter();
+    matches!(
+        (iter.next(), iter.next()),
+        (Some(proc_macro2::TokenTree::Group(group)), None)
+            if group.delimiter() == proc_macro2::Delimiter::Brace
+    )
+}
+
 #[proc_macro]
 pub fn auto(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as AutoMacros);
-    let ident = input.ident.clone();
+    let ty = input.ty.clone();
     let body = input.body;
+    let helper_macro = match auto_helper_macro_path(&ty) {
+        Ok(tokens) => tokens,
+        Err(err) => return err.to_compile_error().into(),
+    };
 
-    let macro_ident = Ident::new(&format!("__auto_{}", input.ident), input.ident.span());
     match body {
         AutoMacrosType::Struct {
             items,
@@ -197,14 +252,14 @@ pub fn auto(input: TokenStream) -> TokenStream {
                 .iter()
                 .map(|(key, value)| {
                     quote! {
-                        #key: #macro_ident!(#key #value)
+                        #key: #helper_macro!(#key #value)
                     }
                 })
                 .collect::<Vec<_>>();
 
             if let Some(expand_exprs) = expand_exprs {
                 quote! {
-                    #ident {
+                    #ty {
                         #( #list ),*,
                         ..#expand_exprs
                     }
@@ -212,16 +267,32 @@ pub fn auto(input: TokenStream) -> TokenStream {
                 .into()
             } else {
                 quote! {
-                    #ident {
+                    #ty {
                         #( #list ),*
                     }
                 }
                 .into()
             }
         }
+        AutoMacrosType::Vec { items } => {
+            let elems = items
+                .iter()
+                .map(|item| {
+                    if is_brace_literal(item) {
+                        quote! { ::yuuka::auto!(<#ty> #item) }
+                    } else {
+                        quote! { #item }
+                    }
+                })
+                .collect::<Vec<_>>();
 
+            quote! {
+                ::std::vec![ #( #elems ),* ]
+            }
+            .into()
+        }
         AutoMacrosType::EnumEmpty { key } => quote! {
-            #ident::#key
+            #ty::#key
         }
         .into(),
         AutoMacrosType::EnumStruct {
@@ -233,14 +304,14 @@ pub fn auto(input: TokenStream) -> TokenStream {
                 .iter()
                 .map(|(item_key, value)| {
                     quote! {
-                        #item_key: #macro_ident!(#key #item_key #value)
+                        #item_key: #helper_macro!(#key #item_key #value)
                     }
                 })
                 .collect::<Vec<_>>();
 
             if let Some(expand_exprs) = expand_exprs {
                 quote! {
-                    #ident::#key {
+                    #ty::#key {
                         #( #list ),*,
                         ..#expand_exprs
                     }
@@ -248,7 +319,7 @@ pub fn auto(input: TokenStream) -> TokenStream {
                 .into()
             } else {
                 quote! {
-                    #ident::#key {
+                    #ty::#key {
                         #( #list ),*
                     }
                 }
@@ -258,7 +329,7 @@ pub fn auto(input: TokenStream) -> TokenStream {
         AutoMacrosType::EnumTuple { key, items } => {
             if let [first_item] = items.as_slice() {
                 quote! {
-                    #ident::#key(#macro_ident!(#key #first_item))
+                    #ty::#key(#helper_macro!(#key #first_item))
                 }
                 .into()
             } else {
@@ -267,19 +338,19 @@ pub fn auto(input: TokenStream) -> TokenStream {
                     .enumerate()
                     .map(|(index, item)| {
                         quote! {
-                            #macro_ident!(#key #index #item)
+                            #helper_macro!(#key #index #item)
                         }
                     })
                     .collect::<Vec<_>>();
 
                 quote! {
-                    #ident::#key(#( #list ),*)
+                    #ty::#key(#( #list ),*)
                 }
                 .into()
             }
         }
         AutoMacrosType::EnumSinglePath { key, next_key } => quote! {
-            #ident::#key(#macro_ident!(#key 0 #next_key))
+            #ty::#key(#helper_macro!(#key 0 #next_key))
         }
         .into(),
 
@@ -295,7 +366,7 @@ pub fn auto(input: TokenStream) -> TokenStream {
                     .enumerate()
                     .map(|(index, item)| {
                         quote! {
-                            #macro_ident!(#index #item)
+                            #helper_macro!(#index #item)
                         }
                     })
                     .collect::<Vec<_>>();
@@ -305,6 +376,76 @@ pub fn auto(input: TokenStream) -> TokenStream {
                 }
                 .into()
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::auto_helper_macro_path;
+    use quote::quote;
+
+    fn rendered(ty: proc_macro2::TokenStream) -> String {
+        let ty: syn::TypePath = syn::parse2(ty).unwrap();
+        auto_helper_macro_path(&ty).unwrap().to_string()
+    }
+
+    fn refused(ty: proc_macro2::TokenStream) -> String {
+        let ty: syn::TypePath = syn::parse2(ty).unwrap();
+        auto_helper_macro_path(&ty).unwrap_err().to_string()
+    }
+
+    #[test]
+    fn bare_name_uses_the_bare_helper() {
+        assert_eq!(rendered(quote!(Root)), "__auto_Root");
+    }
+
+    #[test]
+    fn external_crate_path_addresses_its_crate_root() {
+        assert_eq!(
+            rendered(quote!(across_crate_lib::model::Outer)),
+            "across_crate_lib :: __auto_Outer"
+        );
+    }
+
+    #[test]
+    fn leading_colon_path_keeps_its_root() {
+        assert_eq!(
+            rendered(quote!(::across_crate_lib::Outer)),
+            ":: across_crate_lib :: __auto_Outer"
+        );
+    }
+
+    #[test]
+    fn bracket_body_refuses_empty_and_range_elements() {
+        use crate::tools::AutoMacros;
+        let empty = syn::parse2::<AutoMacros>(quote!(<Root> [1, , 2]));
+        assert!(empty
+            .err()
+            .expect("must be rejected")
+            .to_string()
+            .contains("empty element"),);
+        let trailing_ok = syn::parse2::<AutoMacros>(quote!(<Root> [1, 2,]));
+        assert!(trailing_ok.is_ok());
+        let single_trailing = syn::parse2::<AutoMacros>(quote!(<Root> [1,]));
+        assert!(single_trailing.is_ok());
+        let range = syn::parse2::<AutoMacros>(quote!(<Root> [..xs]));
+        assert!(range
+            .err()
+            .expect("must be rejected")
+            .to_string()
+            .contains("is not an element"));
+    }
+
+    #[test]
+    fn in_crate_roots_are_refused_not_silently_downgraded() {
+        for root in ["crate", "self", "super", "Self"] {
+            let root = syn::Ident::new(root, proc_macro2::Span::call_site());
+            let message = refused(quote!(#root::model::Outer));
+            assert!(
+                message.contains("cannot address an exported"),
+                "{root}: {message}"
+            );
         }
     }
 }

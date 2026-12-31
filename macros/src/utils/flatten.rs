@@ -19,6 +19,11 @@ pub(crate) fn flatten(
 
             let mut items = vec![];
             for (key, ty, extra_type_wrapper, default_value, extra_macros) in parent.items.iter() {
+                if extra_macros.no_default {
+                    return Err(anyhow::anyhow!(
+                        "#[no_default] is a type attribute: write it after #[derive(...)] on the struct, not on a field or variant"
+                    ));
+                }
                 match ty {
                     StructType::Static(v) => {
                         items.push((
@@ -139,6 +144,7 @@ pub(crate) fn flatten(
                             .concat()
                         })
                         .unwrap_or_default(),
+                    no_default: parent.extra_macros.no_default,
                 },
             ));
 
@@ -150,6 +156,11 @@ pub(crate) fn flatten(
 
             let mut items = vec![];
             for (key, value, extra_macros) in parent.items.iter() {
+                if extra_macros.no_default {
+                    return Err(anyhow::anyhow!(
+                        "#[no_default] is a type attribute: write it after #[derive(...)] on the struct, not on a field or variant"
+                    ));
+                }
                 match value {
                     EnumValue::Empty => {
                         items.push((
@@ -270,6 +281,11 @@ pub(crate) fn flatten(
                     EnumValue::Struct(v) => {
                         let mut sub_items = vec![];
                         for (key, ty, extra_type_wrapper, default_value, extra_macros) in v.iter() {
+                            if extra_macros.no_default {
+                                return Err(anyhow::anyhow!(
+                        "#[no_default] is a type attribute: write it after #[derive(...)] on the struct, not on a field or variant"
+                    ));
+                            }
                             match ty {
                                 StructType::Static(v) => {
                                     sub_items.push((
@@ -426,6 +442,7 @@ pub(crate) fn flatten(
                             .concat()
                         })
                         .unwrap_or_default(),
+                    no_default: parent.extra_macros.no_default,
                 },
             ));
 

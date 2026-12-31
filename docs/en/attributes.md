@@ -37,6 +37,24 @@ derive_enum!(
 );
 ```
 
+## Opting Out of `Default`
+
+`derive_struct!` adds a `Default` impl unless `#[no_default]` is written after
+`#[derive(...)]`:
+
+```rust
+derive_struct!(
+    #[derive(PartialEq)]
+    #[no_default]
+    Root { state: State }
+);
+```
+
+Use it for a source struct that has no `Default` impl and whose field types may not
+implement `Default`. The attribute cannot be combined with field `= value` defaults,
+and is rejected on `derive_enum!` (an enum only gets `Default` by naming a default
+variant).
+
 ---
 
 ## Attribute Macros

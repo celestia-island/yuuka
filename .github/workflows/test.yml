@@ -38,6 +38,7 @@ jobs:
       - name: Run unit test
         run: |
           cargo test \
+            --workspace \
             --all-targets \
             --all-features \
             --no-fail-fast
@@ -47,3 +48,9 @@ jobs:
           cargo run \
           --manifest-path \
           ./tests/across_crate_entry/Cargo.toml
+
+      - name: Run the by-name across crate example test
+        run: |
+          cargo run \
+          --manifest-path \
+          ./tests/across_crate_entry_named/Cargo.toml

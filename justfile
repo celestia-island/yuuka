@@ -29,10 +29,10 @@ fmt-check:
     cargo +nightly fmt --all -- --check --unstable-features
 
 check:
-    cargo check
+    cargo check --workspace
 
 test:
-    cargo test
+    cargo test --workspace
 
 build:
     just cache-guard
