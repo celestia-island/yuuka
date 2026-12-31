@@ -7,8 +7,8 @@ use syn::{
 };
 
 use super::{
-    reject_attributes_before_derive, DeriveStructItems, DeriveVisibility, ExtraMacros,
-    StructMembers, StructName,
+    reject_attributes_before_derive, reject_no_default_on_members, DefaultValue, DeriveStructItems,
+    DeriveVisibility, ExtraMacros, StructMembers, StructName,
 };
 
 #[derive(Clone)]
@@ -73,6 +73,19 @@ impl Parse for DeriveStruct {
         braced!(content in input);
         let content: DeriveStructItems = content.parse()?;
 
+        if extra_macros.no_default
+            && content
+                .items
+                .iter()
+                .any(|(_, _, _, default_value, _)| *default_value != DefaultValue::None)
+        {
+            return Err(input.error(
+                "#[no_default] cannot be combined with `= value` field defaults: \
+                 those only feed a Default impl",
+            ));
+        }
+        reject_no_default_on_members(&content.items)?;
+
         Ok(DeriveStruct {
             visibility,
             ident,
@@ -120,6 +133,60 @@ mod tests {
             }
         })
         .is_err());
+    }
+
+    #[test]
+    fn no_default_with_field_default_is_rejected() {
+        let err = syn::parse2::<DeriveStruct>(quote! {
+            #[derive(Debug, Clone)]
+            #[no_default]
+            pub Root {
+                port: u16 = 8080,
+            }
+        })
+        .err()
+        .expect("must be rejected");
+        assert!(err.to_string().contains("cannot be combined with"), "{err}");
+    }
+
+    #[test]
+    fn no_default_before_derive_is_rejected_like_any_type_attribute() {
+        let err = syn::parse2::<DeriveStruct>(quote! {
+            #[no_default]
+            #[derive(Debug, Clone)]
+            pub Root {
+                port: u16,
+            }
+        })
+        .err()
+        .expect("must be rejected");
+        assert!(err.to_string().contains("before `#[derive(..)]`"), "{err}");
+    }
+
+    #[test]
+    fn no_default_on_a_field_is_rejected() {
+        let err = syn::parse2::<DeriveStruct>(quote! {
+            #[derive(Debug, Clone)]
+            pub Root {
+                #[no_default]
+                port: u16,
+            }
+        })
+        .err()
+        .expect("must be rejected");
+        assert!(err.to_string().contains("not on a field"), "{err}");
+    }
+
+    #[test]
+    fn no_default_after_derive_parses() {
+        syn::parse2::<DeriveStruct>(quote! {
+            #[derive(Debug, Clone)]
+            #[no_default]
+            pub Root {
+                port: u16,
+            }
+        })
+        .unwrap();
     }
 
     #[test]

@@ -38,6 +38,7 @@ jobs:
       - name: Run unit test
         run: |
           cargo test \
+            --workspace \
             --all-targets \
             --all-features \
             --no-fail-fast

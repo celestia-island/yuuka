@@ -7,8 +7,8 @@ use syn::{
 };
 
 use super::{
-    reject_attributes_before_derive, DeriveEnumItems, DeriveVisibility, EnumMembers, ExtraMacros,
-    StructName,
+    reject_attributes_before_derive, reject_no_default_on_enum_members, DeriveEnumItems,
+    DeriveVisibility, EnumMembers, ExtraMacros, StructName,
 };
 
 #[derive(Clone)]
@@ -64,6 +64,12 @@ impl Parse for DeriveEnum {
             DeriveVisibility::PublicOnCrate
         };
 
+        if extra_macros.no_default {
+            return Err(input.error(
+                "#[no_default] applies to derive_struct! only: an enum has no Default impl \
+                 unless it names a default variant",
+            ));
+        }
         input.parse::<Token![enum]>()?;
         let ident: StructName = if input.peek(Ident) {
             StructName::Named(input.parse()?)
@@ -73,6 +79,7 @@ impl Parse for DeriveEnum {
         let content;
         braced!(content in input);
         let content: DeriveEnumItems = content.parse()?;
+        reject_no_default_on_enum_members(&content.items)?;
 
         if input.peek(Token![=]) {
             input.parse::<Token![=]>()?;
@@ -101,6 +108,34 @@ impl Parse for DeriveEnum {
 mod tests {
     use super::*;
     use quote::quote;
+
+    #[test]
+    fn no_default_on_an_enum_is_rejected() {
+        let err = syn::parse2::<DeriveEnum>(quote! {
+            #[derive(Debug, Clone)]
+            #[no_default]
+            pub enum Root {
+                A,
+            }
+        })
+        .err()
+        .expect("must be rejected");
+        assert!(err.to_string().contains("derive_struct! only"), "{err}");
+    }
+
+    #[test]
+    fn no_default_on_a_variant_is_rejected() {
+        let err = syn::parse2::<DeriveEnum>(quote! {
+            #[derive(Debug, Clone)]
+            pub enum Root {
+                #[no_default]
+                A { port: u16 },
+            }
+        })
+        .err()
+        .expect("must be rejected");
+        assert!(err.to_string().contains("not on a field"), "{err}");
+    }
 
     #[test]
     fn enum_type_attribute_before_derive_is_rejected_not_dropped() {

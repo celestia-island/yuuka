@@ -40,6 +40,8 @@ derive_struct!(
     }
 );
 
+// Field types are written as crate-qualified paths, the form a consumer can
+// resolve (a relative `super::Inner` would expand at the consumer's site).
 derive_struct!(
     #[derive(PartialEq)]
     #[macro_export]

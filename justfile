@@ -32,7 +32,7 @@ check:
     cargo check
 
 test:
-    cargo test
+    cargo test --workspace
 
 build:
     just cache-guard

@@ -181,7 +181,15 @@ pub fn derive_enum(input: TokenStream) -> TokenStream {
 /// Each field value is automatically routed to the correct generated
 /// `__auto_*` helper macro so that nested inline types are constructed
 /// transparently.
-fn auto_helper_macro_path(ty: &syn::TypePath) -> proc_macro2::TokenStream {
+///
+/// A qualified root (`<crate::a::T>`, `<other_crate::T>`) addresses the
+/// helper at the crate root of its first segment, which is where
+/// `#[macro_export]` puts it. Only an external crate name can be that first
+/// segment: `crate`, `self`, `super` and `Self` cannot address an exported
+/// helper (a `macro_export` macro cannot be referred to by an in-crate
+/// absolute path), so they are refused with a message naming the bare form
+/// instead of silently falling back to a bare helper name.
+fn auto_helper_macro_path(ty: &syn::TypePath) -> syn::Result<proc_macro2::TokenStream> {
     let last = ty
         .path
         .segments
@@ -190,16 +198,29 @@ fn auto_helper_macro_path(ty: &syn::TypePath) -> proc_macro2::TokenStream {
     let helper = Ident::new(&format!("__auto_{}", last.ident), last.ident.span());
 
     if ty.path.segments.len() == 1 {
-        return quote!(#helper);
+        return Ok(quote!(#helper));
     }
 
     let first = ty.path.segments[0].ident.clone();
-    if first == "self" || first == "super" || first == "Self" {
-        quote!(#helper)
-    } else if ty.path.leading_colon.is_some() {
-        quote!(::#first::#helper)
+    if matches!(
+        first.to_string().as_str(),
+        "crate" | "self" | "super" | "Self"
+    ) {
+        return Err(syn::Error::new(
+            first.span(),
+            format!(
+                "`{first}::` cannot address an exported `__auto_*` helper; use the bare \
+                 type name (`auto!({} {{ .. }})` with the helper in scope) or an \
+                 external crate name as the first segment",
+                last.ident
+            ),
+        ));
+    }
+
+    if ty.path.leading_colon.is_some() {
+        Ok(quote!(::#first::#helper))
     } else {
-        quote!(#first::#helper)
+        Ok(quote!(#first::#helper))
     }
 }
 
@@ -217,7 +238,10 @@ pub fn auto(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as AutoMacros);
     let ty = input.ty.clone();
     let body = input.body;
-    let helper_macro = auto_helper_macro_path(&ty);
+    let helper_macro = match auto_helper_macro_path(&ty) {
+        Ok(tokens) => tokens,
+        Err(err) => return err.to_compile_error().into(),
+    };
 
     match body {
         AutoMacrosType::Struct {
@@ -352,6 +376,76 @@ pub fn auto(input: TokenStream) -> TokenStream {
                 }
                 .into()
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::auto_helper_macro_path;
+    use quote::quote;
+
+    fn rendered(ty: proc_macro2::TokenStream) -> String {
+        let ty: syn::TypePath = syn::parse2(ty).unwrap();
+        auto_helper_macro_path(&ty).unwrap().to_string()
+    }
+
+    fn refused(ty: proc_macro2::TokenStream) -> String {
+        let ty: syn::TypePath = syn::parse2(ty).unwrap();
+        auto_helper_macro_path(&ty).unwrap_err().to_string()
+    }
+
+    #[test]
+    fn bare_name_uses_the_bare_helper() {
+        assert_eq!(rendered(quote!(Root)), "__auto_Root");
+    }
+
+    #[test]
+    fn external_crate_path_addresses_its_crate_root() {
+        assert_eq!(
+            rendered(quote!(across_crate_lib::model::Outer)),
+            "across_crate_lib :: __auto_Outer"
+        );
+    }
+
+    #[test]
+    fn leading_colon_path_keeps_its_root() {
+        assert_eq!(
+            rendered(quote!(::across_crate_lib::Outer)),
+            ":: across_crate_lib :: __auto_Outer"
+        );
+    }
+
+    #[test]
+    fn bracket_body_refuses_empty_and_range_elements() {
+        use crate::tools::AutoMacros;
+        let empty = syn::parse2::<AutoMacros>(quote!(<Root> [1, , 2]));
+        assert!(empty
+            .err()
+            .expect("must be rejected")
+            .to_string()
+            .contains("empty element"),);
+        let trailing_ok = syn::parse2::<AutoMacros>(quote!(<Root> [1, 2,]));
+        assert!(trailing_ok.is_ok());
+        let single_trailing = syn::parse2::<AutoMacros>(quote!(<Root> [1,]));
+        assert!(single_trailing.is_ok());
+        let range = syn::parse2::<AutoMacros>(quote!(<Root> [..xs]));
+        assert!(range
+            .err()
+            .expect("must be rejected")
+            .to_string()
+            .contains("is not an element"));
+    }
+
+    #[test]
+    fn in_crate_roots_are_refused_not_silently_downgraded() {
+        for root in ["crate", "self", "super", "Self"] {
+            let root = syn::Ident::new(root, proc_macro2::Span::call_site());
+            let message = refused(quote!(#root::model::Outer));
+            assert!(
+                message.contains("cannot address an exported"),
+                "{root}: {message}"
+            );
         }
     }
 }

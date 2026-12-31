@@ -51,6 +51,41 @@ pub(crate) fn reject_attributes_before_derive(extra_macros: &ExtraMacros) -> syn
     }
 }
 
+/// `#[no_default]` is a type attribute; on a field it would be consumed by the
+/// member parser and silently vanish from the generated item.
+pub(crate) fn reject_no_default_on_members(members: &StructMembers) -> syn::Result<()> {
+    for (_, _, _, _, extra_macros) in members {
+        if extra_macros.no_default {
+            return Err(syn::Error::new(
+                extra_macros
+                    .attr_macros_before_derive_span
+                    .unwrap_or_else(proc_macro2::Span::call_site),
+                "#[no_default] is a type attribute: write it after #[derive(...)] on the struct, \
+                 not on a field or variant",
+            ));
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn reject_no_default_on_enum_members(members: &EnumMembers) -> syn::Result<()> {
+    for (_, value, extra_macros) in members {
+        if extra_macros.no_default {
+            return Err(syn::Error::new(
+                extra_macros
+                    .attr_macros_before_derive_span
+                    .unwrap_or_else(proc_macro2::Span::call_site),
+                "#[no_default] is a type attribute: write it after #[derive(...)] on the struct, \
+                 not on a field or variant",
+            ));
+        }
+        if let EnumValue::Struct(fields) = value {
+            reject_no_default_on_members(fields)?;
+        }
+    }
+    Ok(())
+}
+
 #[derive(Clone)]
 pub(crate) enum DefaultValue {
     None,

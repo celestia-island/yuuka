@@ -115,7 +115,13 @@ impl Parse for ExtraMacros {
             } else if head_ident == "macro_export" {
                 has_export_macro = true;
             } else if head_ident == "no_default" {
+                // Record the flag wherever it is written so member-level checks
+                // can refuse it; written before #[derive(..)] on a type it is
+                // also a pre-derive type attribute, which the Y1 rule rejects.
                 has_no_default = true;
+                if !has_parsed_derive && attr_macros_before_derive_span.is_none() {
+                    attr_macros_before_derive_span = Some(hash.span());
+                }
             } else if !has_parsed_derive {
                 let token_stream = bracked_content.parse::<TokenStream>()?;
                 let token_stream = quote! {

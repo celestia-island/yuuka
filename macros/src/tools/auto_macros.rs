@@ -132,6 +132,9 @@ impl Parse for AutoMacros {
             bracketed!(content in input);
             let tokens: TokenStream = content.parse()?;
 
+            // Split on top-level commas, keeping a trailing comma legal but
+            // refusing an empty element (`[1,,2]`) and a `..` element (a range
+            // or spread is never an element of a shorthand vector).
             let mut items: Vec<TokenStream> = vec![];
             let mut current: Vec<TokenTree> = vec![];
             for tt in tokens.into_iter() {
@@ -139,7 +142,14 @@ impl Parse for AutoMacros {
                     TokenTree::Punct(p) if p.as_char() == ',' => {
                         if !current.is_empty() {
                             items.push(current.drain(..).collect());
+                        } else {
+                            return Err(content.error("empty element in a `[ .. ]` body"));
                         }
+                    }
+                    TokenTree::Punct(p) if p.as_char() == '.' && current.is_empty() => {
+                        return Err(content.error(
+                            "`..` is not an element of a `[ .. ]` body: write each element, or spread with an ordinary `vec![..]` expression",
+                        ));
                     }
                     _ => current.push(tt),
                 }

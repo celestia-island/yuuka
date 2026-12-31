@@ -113,19 +113,39 @@ auto!(Root {
 - `Vec<T>`: `[ .. ]` builds each `{ .. }` element as `T`; other elements are ordinary expressions, and `[]` is an empty vector.
 - `Option<Vec<T>>`: `[ .. ]` produces `Some(vec![ .. ])`.
 - Ordinary expressions (`Some(..)`, `vec![..]`) still pass through unchanged.
+- The wrapper must be spelled `Option<T>` / `Vec<T>` with one type argument, as the
+  DSL itself writes them; `std::option::Option<T>`, `Option<Box<T>>`, `Vec<Vec<T>>`
+  and `Option<Option<T>>` are not recognised and keep their ordinary meaning.
 
 ## Qualified Type Paths
 
-A type can be named by path inside `auto!` with the angle form; exported helper macros
-use it to name a nested type that is defined in another module or crate:
+A type can be named by path inside `auto!` with the angle form. It exists for the
+cross-crate case: a consumer that sees a type as `my_crate::model::Order` names it
+that way, and the helper is looked up at **the crate root of the first path
+segment** (`my_crate::__auto_Order`), which is where `#[macro_export]` puts it:
 
 ```rust
 auto!(<my_crate::model::Order> { id: 1 });
+auto!(<my_crate::model::Order> [ .. ]);   // the path names the ELEMENT type
 ```
 
-The helper is looked up at the crate root of the path's first segment
-(`my_crate::__auto_Order`), so that type's declaration must carry `#[macro_export]`.
-Bare names keep working as before (`auto!(Order { .. })` with `__auto_Order` in scope).
+- The first segment must be an **external crate name**. `crate::`, `self::`,
+  `super::` and `Self::` are refused with a compile error: an exported
+  `macro_rules!` helper cannot be addressed by an in-crate path.
+- Inside the defining crate, use the bare form (`auto!(Order { .. })`) with the
+  helper in scope — the `pub use __Order::*` of the declaration module already
+  brings every helper of that module into textual scope.
+- For `[ .. ]` the angle path names the **element** type, not `Vec<T>`.
+
+Bare names keep working everywhere as before (`auto!(Order { .. })` with
+`__auto_Order` in scope).
+
+### Consuming another crate
+
+Import the library's items with a glob (`use my_lib::*;`) or import the helpers by
+name (`use my_lib::__auto_Order;`). The glob is the usual form: it brings the
+nested helpers (anonymous inline types, inner structs) into scope as well, so
+`auto!(Outer { inner: { .. } })` resolves `__auto_Inner` without naming it.
 
 ## Enum Construction
 
