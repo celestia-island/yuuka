@@ -132,7 +132,7 @@ auto!(<my_crate::model::Order> [ .. ]);   // the path names the ELEMENT type
 - The first segment must be an **external crate name**. `crate::`, `self::`,
   `super::` and `Self::` are refused with a compile error: an exported
   `macro_rules!` helper cannot be addressed by an in-crate path.
-- Inside the defining crate, use the bare form (`auto!(Order { .. })` with the
+- Inside the defining crate, use the bare form (`auto!(Order { .. })`) with the
   helper in scope. A `macro_rules!` helper is in textual scope from its
   definition to the end of the enclosing module, so the module that holds the
   `derive_struct!` call sees every helper it generated; a sibling module has to

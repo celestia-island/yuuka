@@ -222,16 +222,17 @@ fn bracket_elements_with_multi_token_expressions_pass_through() {
         }
     );
 
-    fn pick<T, U>(_t: T, _u: U) -> i32 {
-        7
+    fn pick<T, U>(_t: T, _u: U) -> Item {
+        Item { n: 7 }
     }
 
-    // A turbofish with several type arguments and several value arguments is
-    // one element: its top-level commas are nested inside the call's own
-    // parentheses, not element separators.
+    // Elements pass through as expressions. A turbofish call as a TOP-LEVEL
+    // element is the hard case for the comma split: angle brackets are not a
+    // token-tree group, so the commas in `::<i32, i32>(1, 2)` sit at the
+    // bracket's own depth and must still be read as part of one element.
     let value = auto!(Root {
         items: [
-            Item { n: pick::<i32, i32>(1, 2) },
+            pick::<i32, i32>(1, 2),
             { n: 2 },
             Item { n: 3 },
         ],
