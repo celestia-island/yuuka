@@ -181,13 +181,44 @@ pub fn derive_enum(input: TokenStream) -> TokenStream {
 /// Each field value is automatically routed to the correct generated
 /// `__auto_*` helper macro so that nested inline types are constructed
 /// transparently.
+fn auto_helper_macro_path(ty: &syn::TypePath) -> proc_macro2::TokenStream {
+    let last = ty
+        .path
+        .segments
+        .last()
+        .expect("a type path has at least one segment");
+    let helper = Ident::new(&format!("__auto_{}", last.ident), last.ident.span());
+
+    if ty.path.segments.len() == 1 {
+        return quote!(#helper);
+    }
+
+    let first = ty.path.segments[0].ident.clone();
+    if first == "self" || first == "super" || first == "Self" {
+        quote!(#helper)
+    } else if ty.path.leading_colon.is_some() {
+        quote!(::#first::#helper)
+    } else {
+        quote!(#first::#helper)
+    }
+}
+
+fn is_brace_literal(tokens: &proc_macro2::TokenStream) -> bool {
+    let mut iter = tokens.clone().into_iter();
+    matches!(
+        (iter.next(), iter.next()),
+        (Some(proc_macro2::TokenTree::Group(group)), None)
+            if group.delimiter() == proc_macro2::Delimiter::Brace
+    )
+}
+
 #[proc_macro]
 pub fn auto(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as AutoMacros);
-    let ident = input.ident.clone();
+    let ty = input.ty.clone();
     let body = input.body;
+    let helper_macro = auto_helper_macro_path(&ty);
 
-    let macro_ident = Ident::new(&format!("__auto_{}", input.ident), input.ident.span());
     match body {
         AutoMacrosType::Struct {
             items,
@@ -197,14 +228,14 @@ pub fn auto(input: TokenStream) -> TokenStream {
                 .iter()
                 .map(|(key, value)| {
                     quote! {
-                        #key: #macro_ident!(#key #value)
+                        #key: #helper_macro!(#key #value)
                     }
                 })
                 .collect::<Vec<_>>();
 
             if let Some(expand_exprs) = expand_exprs {
                 quote! {
-                    #ident {
+                    #ty {
                         #( #list ),*,
                         ..#expand_exprs
                     }
@@ -212,16 +243,32 @@ pub fn auto(input: TokenStream) -> TokenStream {
                 .into()
             } else {
                 quote! {
-                    #ident {
+                    #ty {
                         #( #list ),*
                     }
                 }
                 .into()
             }
         }
+        AutoMacrosType::Vec { items } => {
+            let elems = items
+                .iter()
+                .map(|item| {
+                    if is_brace_literal(item) {
+                        quote! { ::yuuka::auto!(<#ty> #item) }
+                    } else {
+                        quote! { #item }
+                    }
+                })
+                .collect::<Vec<_>>();
 
+            quote! {
+                ::std::vec![ #( #elems ),* ]
+            }
+            .into()
+        }
         AutoMacrosType::EnumEmpty { key } => quote! {
-            #ident::#key
+            #ty::#key
         }
         .into(),
         AutoMacrosType::EnumStruct {
@@ -233,14 +280,14 @@ pub fn auto(input: TokenStream) -> TokenStream {
                 .iter()
                 .map(|(item_key, value)| {
                     quote! {
-                        #item_key: #macro_ident!(#key #item_key #value)
+                        #item_key: #helper_macro!(#key #item_key #value)
                     }
                 })
                 .collect::<Vec<_>>();
 
             if let Some(expand_exprs) = expand_exprs {
                 quote! {
-                    #ident::#key {
+                    #ty::#key {
                         #( #list ),*,
                         ..#expand_exprs
                     }
@@ -248,7 +295,7 @@ pub fn auto(input: TokenStream) -> TokenStream {
                 .into()
             } else {
                 quote! {
-                    #ident::#key {
+                    #ty::#key {
                         #( #list ),*
                     }
                 }
@@ -258,7 +305,7 @@ pub fn auto(input: TokenStream) -> TokenStream {
         AutoMacrosType::EnumTuple { key, items } => {
             if let [first_item] = items.as_slice() {
                 quote! {
-                    #ident::#key(#macro_ident!(#key #first_item))
+                    #ty::#key(#helper_macro!(#key #first_item))
                 }
                 .into()
             } else {
@@ -267,19 +314,19 @@ pub fn auto(input: TokenStream) -> TokenStream {
                     .enumerate()
                     .map(|(index, item)| {
                         quote! {
-                            #macro_ident!(#key #index #item)
+                            #helper_macro!(#key #index #item)
                         }
                     })
                     .collect::<Vec<_>>();
 
                 quote! {
-                    #ident::#key(#( #list ),*)
+                    #ty::#key(#( #list ),*)
                 }
                 .into()
             }
         }
         AutoMacrosType::EnumSinglePath { key, next_key } => quote! {
-            #ident::#key(#macro_ident!(#key 0 #next_key))
+            #ty::#key(#helper_macro!(#key 0 #next_key))
         }
         .into(),
 
@@ -295,7 +342,7 @@ pub fn auto(input: TokenStream) -> TokenStream {
                     .enumerate()
                     .map(|(index, item)| {
                         quote! {
-                            #macro_ident!(#index #item)
+                            #helper_macro!(#index #item)
                         }
                     })
                     .collect::<Vec<_>>();

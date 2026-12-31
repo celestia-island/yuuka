@@ -1,9 +1,9 @@
-use proc_macro2::TokenStream;
+use proc_macro2::{TokenStream, TokenTree};
 use quote::quote;
 use syn::{
     braced, bracketed, parenthesized,
     parse::{Parse, ParseStream},
-    token, Expr, Ident, Token,
+    token, Expr, Ident, Token, TypePath,
 };
 
 #[derive(Clone)]
@@ -11,6 +11,9 @@ pub enum AutoMacrosType {
     Struct {
         items: Vec<(Ident, TokenStream)>,
         expand_exprs: Option<Expr>,
+    },
+    Vec {
+        items: Vec<TokenStream>,
     },
     EnumEmpty {
         key: Ident,
@@ -35,88 +38,130 @@ pub enum AutoMacrosType {
 
 #[derive(Clone)]
 pub struct AutoMacros {
-    pub ident: Ident,
+    pub ty: TypePath,
     pub body: AutoMacrosType,
+}
+
+type StructItems = (Vec<(Ident, TokenStream)>, Option<Expr>);
+
+fn parse_struct_items(content: ParseStream) -> syn::Result<StructItems> {
+    let mut items = vec![];
+    let mut expand_exprs = None;
+
+    while !content.is_empty() {
+        if content.peek(Token![..]) {
+            if expand_exprs.is_some() {
+                return Err(content.error("Expand expression is already set"));
+            }
+
+            content.parse::<Token![..]>()?;
+            let value: Expr = content.parse()?;
+            expand_exprs = Some(value);
+
+            if !content.is_empty() {
+                return Err(content.error("Expand expression should be the last"));
+            }
+            break;
+        }
+
+        let key: Ident = content.parse()?;
+        content.parse::<Token![:]>()?;
+
+        if content.peek(token::Brace) {
+            let inner_content;
+            braced!(inner_content in content);
+            let inner_content: TokenStream = inner_content.parse()?;
+            items.push((
+                key,
+                quote! {
+                    { #inner_content }
+                },
+            ));
+        } else if content.peek(token::Bracket) {
+            let inner_content;
+            bracketed!(inner_content in content);
+            let inner_content: TokenStream = inner_content.parse()?;
+            items.push((
+                key,
+                quote! {
+                     [ #inner_content ]
+                },
+            ));
+        } else if content.peek(token::Paren) {
+            let inner_content;
+            parenthesized!(inner_content in content);
+            let inner_content: TokenStream = inner_content.parse()?;
+            items.push((
+                key,
+                quote! {
+                    ( #inner_content )
+                },
+            ));
+        } else {
+            let value: Expr = content.parse()?;
+            items.push((
+                key,
+                quote! {
+                    #value
+                },
+            ));
+        }
+
+        if content.peek(Token![,]) {
+            content.parse::<Token![,]>()?;
+        }
+    }
+
+    Ok((items, expand_exprs))
 }
 
 impl Parse for AutoMacros {
     fn parse(input: ParseStream) -> syn::Result<Self> {
-        let ident = input.parse()?;
+        let ty: TypePath = if input.peek(Token![<]) {
+            input.parse::<Token![<]>()?;
+            let ty: TypePath = input.parse()?;
+            input.parse::<Token![>]>()?;
+            ty
+        } else {
+            let ident: Ident = input.parse()?;
+            syn::parse_quote!(#ident)
+        };
+
+        if input.peek(token::Bracket) {
+            let content;
+            bracketed!(content in input);
+            let tokens: TokenStream = content.parse()?;
+
+            let mut items: Vec<TokenStream> = vec![];
+            let mut current: Vec<TokenTree> = vec![];
+            for tt in tokens.into_iter() {
+                match &tt {
+                    TokenTree::Punct(p) if p.as_char() == ',' => {
+                        if !current.is_empty() {
+                            items.push(current.drain(..).collect());
+                        }
+                    }
+                    _ => current.push(tt),
+                }
+            }
+            if !current.is_empty() {
+                items.push(current.into_iter().collect());
+            }
+
+            return Ok(AutoMacros {
+                ty,
+                body: AutoMacrosType::Vec { items },
+            });
+        }
 
         if input.peek(token::Brace) {
             // Str { key: ..., ... }
             let content;
             braced!(content in input);
-
-            let mut items = vec![];
-            let mut expand_exprs = None;
-
-            while !content.is_empty() {
-                if content.peek(Token![..]) {
-                    if expand_exprs.is_some() {
-                        return Err(content.error("Expand expression is already set"));
-                    }
-
-                    content.parse::<Token![..]>()?;
-                    let value: Expr = content.parse()?;
-                    expand_exprs = Some(value);
-
-                    if !content.is_empty() {
-                        return Err(content.error("Expand expression should be the last"));
-                    }
-                    break;
-                }
-
-                let key: Ident = content.parse()?;
-                content.parse::<Token![:]>()?;
-
-                if content.peek(token::Brace) {
-                    let inner_content;
-                    braced!(inner_content in content);
-                    let inner_content: TokenStream = inner_content.parse()?;
-                    items.push((
-                        key,
-                        quote! {
-                            { #inner_content }
-                        },
-                    ));
-                } else if content.peek(token::Bracket) {
-                    let inner_content;
-                    bracketed!(inner_content in content);
-                    let inner_content: TokenStream = inner_content.parse()?;
-                    items.push((
-                        key,
-                        quote! {
-                             [ #inner_content ]
-                        },
-                    ));
-                } else if content.peek(token::Paren) {
-                    let inner_content;
-                    parenthesized!(inner_content in content);
-                    let inner_content: TokenStream = inner_content.parse()?;
-                    items.push((
-                        key,
-                        quote! {
-                            ( #inner_content )
-                        },
-                    ));
-                } else {
-                    let value: Expr = content.parse()?;
-                    items.push((
-                        key,
-                        quote! {
-                            #value
-                        },
-                    ));
-                }
-
-                if content.peek(Token![,]) {
-                    content.parse::<Token![,]>()?;
-                }
-            }
+            let (items, expand_exprs) = parse_struct_items(&content)?;
 
             Ok(AutoMacros {
-                ident,
+                ty,
                 body: AutoMacrosType::Struct {
                     items,
                     expand_exprs,
@@ -133,76 +178,10 @@ impl Parse for AutoMacros {
 
                 let content;
                 braced!(content in input);
-
-                let mut items = vec![];
-                let mut expand_exprs = None;
-
-                while !content.is_empty() {
-                    if content.peek(Token![..]) {
-                        if expand_exprs.is_some() {
-                            return Err(content.error("Expand expression is already set"));
-                        }
-
-                        content.parse::<Token![..]>()?;
-                        let value: Expr = content.parse()?;
-                        expand_exprs = Some(value);
-
-                        if !content.is_empty() {
-                            return Err(content.error("Expand expression should be the last"));
-                        }
-                        break;
-                    }
-
-                    let key: Ident = content.parse()?;
-                    content.parse::<Token![:]>()?;
-
-                    if content.peek(token::Brace) {
-                        let inner_content;
-                        braced!(inner_content in content);
-                        let inner_content: TokenStream = inner_content.parse()?;
-                        items.push((
-                            key,
-                            quote! {
-                                { #inner_content }
-                            },
-                        ));
-                    } else if content.peek(token::Bracket) {
-                        let inner_content;
-                        bracketed!(inner_content in content);
-                        let inner_content: TokenStream = inner_content.parse()?;
-                        items.push((
-                            key,
-                            quote! {
-                                 [ #inner_content ]
-                            },
-                        ));
-                    } else if content.peek(token::Paren) {
-                        let inner_content;
-                        parenthesized!(inner_content in content);
-                        let inner_content: TokenStream = inner_content.parse()?;
-                        items.push((
-                            key,
-                            quote! {
-                                ( #inner_content )
-                            },
-                        ));
-                    } else {
-                        let value: Expr = content.parse()?;
-                        items.push((
-                            key,
-                            quote! {
-                                #value
-                            },
-                        ));
-                    }
-
-                    if content.peek(Token![,]) {
-                        content.parse::<Token![,]>()?;
-                    }
-                }
+                let (items, expand_exprs) = parse_struct_items(&content)?;
 
                 Ok(AutoMacros {
-                    ident,
+                    ty,
                     body: AutoMacrosType::EnumStruct {
                         key,
                         items,
@@ -228,7 +207,7 @@ impl Parse for AutoMacros {
                 }
 
                 Ok(AutoMacros {
-                    ident,
+                    ty,
                     body: AutoMacrosType::EnumTuple { key, items },
                 })
             } else if input.peek(Token![::]) {
@@ -238,14 +217,14 @@ impl Parse for AutoMacros {
                 let next_key: TokenStream = input.parse()?;
 
                 Ok(AutoMacros {
-                    ident,
+                    ty,
                     body: AutoMacrosType::EnumSinglePath { key, next_key },
                 })
             } else {
                 // Sth::Sth
 
                 Ok(AutoMacros {
-                    ident,
+                    ty,
                     body: AutoMacrosType::EnumEmpty { key },
                 })
             }
@@ -266,7 +245,7 @@ impl Parse for AutoMacros {
             }
 
             Ok(AutoMacros {
-                ident,
+                ty,
                 body: AutoMacrosType::Value { items },
             })
         }

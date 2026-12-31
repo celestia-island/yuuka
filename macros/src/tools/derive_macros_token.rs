@@ -21,6 +21,9 @@ pub struct ExtraMacros {
     pub attr_macros: Vec<TokenStream>,
     pub derive_macros: Option<ExtraDeriveMacros>,
     pub macros_visibility: DeriveAutoMacrosVisibility,
+    /// no_default attribute: suppress the Default impl derive_struct! would
+    /// otherwise generate for the type (a source struct that has none).
+    pub no_default: bool,
     /// Span of the first attribute written *before* `#[derive(...)]`.
     ///
     /// On a field such an attribute is applied to the generated field, but
@@ -77,6 +80,7 @@ impl Parse for ExtraMacros {
         let mut attr_macros_after_derive_recursive = vec![];
 
         let mut has_export_macro = false;
+        let mut has_no_default = false;
         let mut has_parsed_derive = false;
 
         while input.peek(Token![#]) {
@@ -110,6 +114,8 @@ impl Parse for ExtraMacros {
                 attr_macros_after_derive_recursive.push(token_stream);
             } else if head_ident == "macro_export" {
                 has_export_macro = true;
+            } else if head_ident == "no_default" {
+                has_no_default = true;
             } else if !has_parsed_derive {
                 let token_stream = bracked_content.parse::<TokenStream>()?;
                 let token_stream = quote! {
@@ -137,6 +143,7 @@ impl Parse for ExtraMacros {
                 } else {
                     DeriveAutoMacrosVisibility::PublicOnCrate
                 },
+                no_default: has_no_default,
                 attr_macros_before_derive_span,
             })
         } else {
@@ -152,6 +159,7 @@ impl Parse for ExtraMacros {
                 } else {
                     DeriveAutoMacrosVisibility::PublicOnCrate
                 },
+                no_default: has_no_default,
                 attr_macros_before_derive_span,
             })
         }

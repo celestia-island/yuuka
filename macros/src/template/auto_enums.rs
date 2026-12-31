@@ -2,7 +2,9 @@ use proc_macro2::TokenStream;
 use quote::quote;
 use syn::Ident;
 
-use crate::tools::{DeriveAutoMacrosVisibility, EnumValueFlatten, EnumsFlatten};
+use crate::tools::{
+    auto_field_kind, AutoFieldKind, DeriveAutoMacrosVisibility, EnumValueFlatten, EnumsFlatten,
+};
 
 pub(crate) fn generate_enums_auto_macros(
     enums: EnumsFlatten,
@@ -21,10 +23,27 @@ pub(crate) fn generate_enums_auto_macros(
                         let list = items
                             .iter()
                             .map(|(key, ty, _default_value, _extra_macros)| {
-                                quote! {
-                                    (#name #key { $($val:tt)+ }) => {
-                                        ::yuuka::auto!(#ty { $($val)+ })
-                                    };
+                                match auto_field_kind(ty) {
+                                    AutoFieldKind::Plain(inner) => quote! {
+                                        (#name #key { $($val:tt)+ }) => {
+                                            ::yuuka::auto!(<#inner> { $($val)+ })
+                                        };
+                                    },
+                                    AutoFieldKind::Option(inner) => quote! {
+                                        (#name #key { $($val:tt)+ }) => {
+                                            ::std::option::Option::Some(::yuuka::auto!(<#inner> { $($val)+ }))
+                                        };
+                                    },
+                                    AutoFieldKind::Vec(elem) => quote! {
+                                        (#name #key [ $($val:tt)* ]) => {
+                                            ::yuuka::auto!(<#elem> [ $($val)* ])
+                                        };
+                                    },
+                                    AutoFieldKind::OptionVec(elem) => quote! {
+                                        (#name #key [ $($val:tt)* ]) => {
+                                            ::std::option::Option::Some(::yuuka::auto!(<#elem> [ $($val)* ]))
+                                        };
+                                    },
                                 }
                             })
                             .collect::<Vec<_>>();
@@ -40,11 +59,11 @@ pub(crate) fn generate_enums_auto_macros(
                                 let i = syn::Index::from(i);
                                 quote! {
                                     (#name #i $($val:tt)+) => {
-                                        ::yuuka::auto!(#ty::$($val)+)
+                                        ::yuuka::auto!(<#ty>::$($val)+)
                                     };
 
                                     (#name #i { $($val:tt)+ }) => {
-                                        ::yuuka::auto!(#ty { $($val)+ })
+                                        ::yuuka::auto!(<#ty> { $($val)+ })
                                     };
                                 }
                             })

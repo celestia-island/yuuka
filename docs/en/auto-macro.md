@@ -93,6 +93,40 @@ let obj = auto!(Root {
 
 ---
 
+## Wrapped Fields
+
+When a field type is wrapped in `Option` or `Vec`, the shorthand follows the wrapper:
+
+```rust
+derive_struct!(Root {
+    maybe?: Inner { n: i32 },
+    items: [Inner { n: i32 }],
+});
+
+auto!(Root {
+    maybe: { n: 1 },                 // Some(Inner { n: 1 })
+    items: [{ n: 2 }, { n: 3 }],     // vec![Inner { n: 2 }, Inner { n: 3 }]
+});
+```
+
+- `Option<T>`: `{ .. }` builds the inner value and wraps it in `Some(..)`.
+- `Vec<T>`: `[ .. ]` builds each `{ .. }` element as `T`; other elements are ordinary expressions, and `[]` is an empty vector.
+- `Option<Vec<T>>`: `[ .. ]` produces `Some(vec![ .. ])`.
+- Ordinary expressions (`Some(..)`, `vec![..]`) still pass through unchanged.
+
+## Qualified Type Paths
+
+A type can be named by path inside `auto!` with the angle form; exported helper macros
+use it to name a nested type that is defined in another module or crate:
+
+```rust
+auto!(<my_crate::model::Order> { id: 1 });
+```
+
+The helper is looked up at the crate root of the path's first segment
+(`my_crate::__auto_Order`), so that type's declaration must carry `#[macro_export]`.
+Bare names keep working as before (`auto!(Order { .. })` with `__auto_Order` in scope).
+
 ## Enum Construction
 
 ### Unit Variant

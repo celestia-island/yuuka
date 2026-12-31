@@ -1,5 +1,7 @@
 use yuuka::{derive_enum, derive_struct};
 
+extern crate self as across_crate_lib;
+
 derive_struct!(
     #[derive(PartialEq)]
     #[macro_export] // After the derive macros.
@@ -27,5 +29,22 @@ derive_enum!(
                 H(String),
             }),
         })
+    }
+);
+
+derive_struct!(
+    #[derive(PartialEq)]
+    #[macro_export]
+    pub Inner {
+        name: String,
+    }
+);
+
+derive_struct!(
+    #[derive(PartialEq)]
+    #[macro_export]
+    pub Outer {
+        inner: Option<across_crate_lib::Inner>,
+        list: Vec<across_crate_lib::Inner>,
     }
 );

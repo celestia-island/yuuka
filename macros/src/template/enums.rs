@@ -70,6 +70,12 @@ pub(crate) fn generate_enums_quote(enums: EnumsFlatten) -> Vec<TokenStream> {
                 quote! {}
             };
 
+            if extra_macros.no_default {
+                return quote! {
+                    compile_error!("#[no_default] applies to derive_struct! only: an enum has no Default impl unless it names a default variant");
+                };
+            }
+
             let derive_macros = extra_macros.derive_macros.clone();
             let attr_macros = extra_macros.attr_macros.clone();
 

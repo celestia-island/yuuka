@@ -285,6 +285,24 @@ assert_eq!(config.debug, false);
 - Fields **without** `= value` use `Default::default()` (e.g., `0` for numbers, `""` for String, `false` for bool).
 - If **any** field has a custom default, the macro generates a manual `impl Default` block instead of `#[derive(Default)]`.
 
+### Opting Out of `Default`
+
+When the source struct has no `Default` (some field types do not implement it), write
+`#[no_default]` after `#[derive(...)]`:
+
+```rust
+derive_struct!(
+    #[derive(PartialEq)]
+    #[no_default]
+    Root {
+        state: State, // a type without Default
+    }
+);
+```
+
+No `Default` impl is generated for `Root`. `#[no_default]` cannot be combined with
+`= value` field defaults, and applies to `derive_struct!` only.
+
 ### Default Values for Arrays
 
 ```rust
