@@ -132,9 +132,12 @@ auto!(<my_crate::model::Order> [ .. ]);   // the path names the ELEMENT type
 - The first segment must be an **external crate name**. `crate::`, `self::`,
   `super::` and `Self::` are refused with a compile error: an exported
   `macro_rules!` helper cannot be addressed by an in-crate path.
-- Inside the defining crate, use the bare form (`auto!(Order { .. })`) with the
-  helper in scope — the `pub use __Order::*` of the declaration module already
-  brings every helper of that module into textual scope.
+- Inside the defining crate, use the bare form (`auto!(Order { .. })` with the
+  helper in scope. A `macro_rules!` helper is in textual scope from its
+  definition to the end of the enclosing module, so the module that holds the
+  `derive_struct!` call sees every helper it generated; a sibling module has to
+  put the definitions in a `#[macro_use] mod` (a plain `use super::defs::*`
+  does not bring the helpers over).
 - For `[ .. ]` the angle path names the **element** type, not `Vec<T>`.
 
 Bare names keep working everywhere as before (`auto!(Order { .. })` with
@@ -142,10 +145,18 @@ Bare names keep working everywhere as before (`auto!(Order { .. })` with
 
 ### Consuming another crate
 
-Import the library's items with a glob (`use my_lib::*;`) or import the helpers by
-name (`use my_lib::__auto_Order;`). The glob is the usual form: it brings the
-nested helpers (anonymous inline types, inner structs) into scope as well, so
-`auto!(Outer { inner: { .. } })` resolves `__auto_Inner` without naming it.
+Two forms work from another crate:
+
+- **Qualified roots** (`auto!(<my_lib::Outer> { .. })`) import the types only.
+  The library writes its field types as crate-qualified paths (`my_lib::Inner`),
+  so every nested helper is reached at `my_lib`'s crate root and the consumer
+  imports no `__auto_*` at all (`tests/across_crate_entry_named`).
+- **Bare names** (`auto!(Outer { .. })`) need the helpers in scope: a glob
+  (`use my_lib::*;`) brings the `#[macro_export]` helpers as well as the types
+  (`tests/across_crate_entry`).
+
+The helper macros are `#[doc(hidden)]` and only meant to be reached through
+`auto!`.
 
 ## Enum Construction
 

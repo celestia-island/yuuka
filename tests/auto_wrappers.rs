@@ -184,7 +184,7 @@ fn expression_values_still_pass_through() {
 }
 
 #[test]
-fn enum_variant_option_vec_and_turbofish_elements() {
+fn enum_variant_option_vec_field() {
     derive_enum!(
         #[derive(PartialEq)]
         enum Root {
@@ -222,12 +222,19 @@ fn bracket_elements_with_multi_token_expressions_pass_through() {
         }
     );
 
-    fn pick<T>(_t: T) -> i32 {
+    fn pick<T, U>(_t: T, _u: U) -> i32 {
         7
     }
 
+    // A turbofish with several type arguments and several value arguments is
+    // one element: its top-level commas are nested inside the call's own
+    // parentheses, not element separators.
     let value = auto!(Root {
-        items: [Item { n: pick::<i32>(1) }, { n: 2 }, Item { n: 3 },],
+        items: [
+            Item { n: pick::<i32, i32>(1, 2) },
+            { n: 2 },
+            Item { n: 3 },
+        ],
     });
     assert_eq!(
         value.items,
